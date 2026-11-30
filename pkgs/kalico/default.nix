@@ -3,41 +3,66 @@
 , fetchFromGitHub
 , buildEnv
 , makeBinaryWrapper
+, git
+, gcc
 , stdenv
 }:
 
 let
-  buildPythonApplication = python3.pkgs.buildPythonApplication;
+  py = python3;
+  sp = py.sitePackages;
 
   # Load plugins
   plugins = import ./plugins.nix {
-    inherit lib stdenv python3 fetchFromGitHub;
+    inherit lib stdenv python3 fetchFromGitHub git;
   };
 
-  finalPackage = buildPythonApplication (finalAttrs: {
+  finalPackage = py.pkgs.buildPythonApplication (finalAttrs: {
     pname = "kalico";
-    version = "unstable-2025-01-28";
+    version = "0.12.1";
 
     src = fetchFromGitHub {
       owner = "KalicoCrew";
       repo = "kalico";
-      rev = "ae261624f57fb597dcffaa46062b1c58d3e5999d";
-      hash = "sha256-IGbzXTnKTKVrvxyjNDeuWMgEMtIVIQsNekFXaQDICNk=";
+      rev = "488b45d5511ef76826d0b0ba64da3793d2f2dc45"; # v2026.11.00
+      hash = "sha256-idDVNr6fHMRbRtJIQYcFNiiSpTrMk7ccFMYmSnPQ0TQ=";
     };
+
+    format = "pyproject";
+
+    nativeBuildInputs = [
+      py.pkgs.setuptools
+      gcc
+    ];
 
     postPatch = ''
       # Remove version pinning from pyproject.toml to use nixpkgs versions
-      sed -i 's/"cffi==.*"/"cffi"/' pyproject.toml || true
-      sed -i 's/"greenlet==.*"/"greenlet"/' pyproject.toml || true
-      sed -i 's/"Jinja2>=.*"/"Jinja2"/' pyproject.toml || true
-      sed -i 's/"markupsafe==.*"/"markupsafe"/' pyproject.toml || true
-      sed -i 's/"numpy.*"/"numpy"/' pyproject.toml || true
-      sed -i 's/"pyserial==.*"/"pyserial"/' pyproject.toml || true
-      sed -i 's/"python-can~=.*"/"python-can"/' pyproject.toml || true
+      sed -i 's/"cffi==\([^"]*\)"/"cffi"/' pyproject.toml
+      sed -i 's/"greenlet==\([^"]*\)"/"greenlet"/' pyproject.toml
+      sed -i 's/"markupsafe==\([^"]*\)"/"markupsafe"/' pyproject.toml
+      sed -i 's/"numpy~=\([^"]*\)"/"numpy"/' pyproject.toml
+      sed -i 's/"pyserial==\([^"]*\)"/"pyserial"/' pyproject.toml
+      sed -i 's/"python-can~=\([^"]*\)"/"python-can"/' pyproject.toml
+
+      # Kalico keeps klippy/ at the repository root, which setuptools'
+      # autodiscovery does not find, resulting in an (almost) empty wheel.
+      cat >> pyproject.toml <<'TOML'
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["klippy*"]
+
+[tool.setuptools.package-data]
+"klippy.chelper" = ["*.c", "*.h"]
+TOML
+
+      # Keep the prebuilt c_helper.so portable and reproducible instead of
+      # tuning it to the machine that happens to build the package.
+      sed -i 's/^NATIVE_FLAGS = .*/NATIVE_FLAGS = ""/' klippy/chelper/__init__.py
     '';
 
     # Core dependencies from pyproject.toml
-    propagatedBuildInputs = with python3.pkgs; [
+    propagatedBuildInputs = with py.pkgs; [
       cffi
       greenlet
       jinja2
@@ -48,12 +73,32 @@ let
       setuptools
     ];
 
-    format = "pyproject";
-
     # Disable version checks - Kalico pins specific versions but Nix provides different ones
-    disabledCheckPhases = ["pythonRuntimeDepsCheckPhase"];
-    
+    disabledCheckPhases = [ "pythonRuntimeDepsCheckPhase" ];
+
     doCheck = false;
+
+    postInstall = ''
+      # Kalico compiles its C helper lazily into its own package directory,
+      # which is read-only in the Nix store. Prebuild it here.
+      pushd $out/${sp}
+      ${py.interpreter} -c "import klippy.chelper as c; c.get_ffi()"
+      popd
+
+      # Kalico declares no console script, but services.klipper runs
+      # $package/bin/klippy. Ship a plain script; the wrapPythonPrograms hook
+      # in postFixup adds the dependency search paths to its interpreter.
+      mkdir -p $out/bin
+      cat > $out/bin/klippy <<'PYEOF'
+      #!${py.interpreter}
+      import sys
+
+      from klippy.printer import main
+
+      sys.exit(main())
+      PYEOF
+      chmod +x $out/bin/klippy
+    '';
 
     passthru = {
       withPlugins = f: (import ./wrapper.nix {
@@ -61,7 +106,7 @@ let
         kalico = finalAttrs.finalPackage;
         inherit plugins;
       }) f;
-      
+
       inherit plugins;
     };
 
@@ -77,7 +122,7 @@ let
       license = licenses.gpl3Only;
       maintainers = [ ];
       platforms = platforms.linux;
-      mainProgram = "klipper";
+      mainProgram = "klippy";
     };
   });
 in

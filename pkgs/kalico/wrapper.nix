@@ -8,19 +8,37 @@
 
 f:
 
+let
+  sp = python3.sitePackages;
+  selectedPlugins = f plugins;
+  allPaths = [ kalico ] ++ selectedPlugins;
+in
 buildEnv {
-  name = "kalico-with-plugins-unstable-2025-01-28";
+  name = "kalico-with-plugins-${kalico.version}";
 
-  paths = [ kalico ] ++ (f plugins);
+  paths = allPaths;
 
-  pathsToLink = [
-    "/lib/python${lib.versions.majorMinor python3.version}/site-packages"
-  ];
+  pathsToLink = [ "/${sp}" ];
+
+  # Every plugin may ship its own klippy/plugins/__init__.py; these are
+  # identical but buildEnv refuses duplicates by default.
+  ignoreCollisions = true;
 
   nativeBuildInputs = [ makeBinaryWrapper ];
 
-  # No binary to wrap - Kalico is a library module that's typically run via klipper service
-  postBuild = "true";
+  # The wrapped klippy from the base package has a fixed search path that does
+  # not include this merged tree. Provide a wrapper that sees both the plugins
+  # and their transitive runtime dependencies.
+  postBuild = ''
+    deps=$(printf '%s\n' ${
+      lib.concatMapStringsSep " " (p: "${p}/${sp}") (lib.closePropagation allPaths)
+    } | tr '\n' ':')
+
+    mkdir -p $out/bin
+    makeWrapper ${python3.interpreter} $out/bin/klippy \
+      --add-flags "-m klippy" \
+      --set PYTHONPATH "$out/${sp}:$deps"
+  '';
 
   meta = with lib; {
     description = kalico.meta.description;
@@ -28,5 +46,6 @@ buildEnv {
     homepage = kalico.meta.homepage or "";
     maintainers = kalico.meta.maintainers or [];
     platforms = kalico.meta.platforms or [];
+    mainProgram = "klippy";
   };
 }

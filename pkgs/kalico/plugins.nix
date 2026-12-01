@@ -24,6 +24,9 @@ let
     # Additional data files (e.g. bundled config databases) installed next
     # to the modules, where the plugin looks them up via __file__.
     extraFiles ? [],
+    # Single-file module to install into installPath, relative to the source
+    # root. Used by plugins that keep their module in a subdirectory (src/).
+    sourceFile ? "",
   }:
   stdenv.mkDerivation {
     inherit pname version src description maintainers;
@@ -41,8 +44,10 @@ let
       target=$out/${sp}/${installPath}
       mkdir -p "$target"
 
+      if [ -n "${sourceFile}" ]; then
+        install -Dm644 "${sourceFile}" "$target/$(basename "${sourceFile}")"
       # Handle shake_n_tune directory structure
-      if [ -d "shake_n_tune" ]; then
+      elif [ -d "shake_n_tune" ]; then
         cp -r shake_n_tune "$target"/
       # Handle single Python file
       elif [ -n "$(find . -maxdepth 1 -name '*.py' -print -quit)" ]; then
@@ -220,6 +225,39 @@ in
         motor: ldo-42sth48-2004mah
 
       Values can be adjusted at runtime with the AUTOTUNE_TMC G-code command.
+    '';
+
+    license = lib.licenses.gpl3Only;
+  };
+
+  led-effect = mkPlugin {
+    pname = "kalico-plugin-led-effect";
+    version = "0.0.19";
+
+    src = fetchFromGitHub {
+      owner = "julianschill";
+      repo = "klipper-led_effect";
+      rev = "v0.0.19";
+      hash = "sha256-ZGYk1Qdm7GFEiS7xepjqIlo1L/AZZKEEIOWdG9UA+4I=";
+    };
+
+    # Upstream keeps the module under src/ and links it into klippy/extras/
+    # from its install script.
+    sourceFile = "src/led_effect.py";
+
+    description = "Addressable LED effects and animations for Klipper and Kalico";
+
+    longDescription = ''
+      LED Effects runs layered animations on addressable LEDs such as
+      WS2812/Neopixel and APA102/Dotstar strips. Strips are defined with
+      [neopixel] or [dotstar] sections, effects with [led_effect] sections,
+      and controlled at runtime with SET_LED_EFFECT and STOP_LED_EFFECTS.
+
+      Available layers include static, breathing, linear fade, blink, strobe,
+      twinkle, gradient, pattern, comet, chase, cylon, fire and progress, as
+      well as layers driven by heater temperature, analog pins, steppers,
+      homing, switches and buttons. Multiple layers can be stacked and blended
+      per effect, and the frame rate is configurable per effect.
     '';
 
     license = lib.licenses.gpl3Only;

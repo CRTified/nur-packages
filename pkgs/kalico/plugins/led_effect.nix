@@ -9,7 +9,7 @@ let
   inherit (import ./builders.nix { inherit lib stdenv python3 git; }) mkPlugin;
 in
 mkPlugin {
-  pname = "kalico-plugin-led-effect";
+  pname = "kalico-plugin-led_effect";
   version = "0.0.19";
 
   src = fetchFromGitHub {

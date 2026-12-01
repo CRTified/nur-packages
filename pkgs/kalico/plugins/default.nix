@@ -14,11 +14,11 @@
     inherit lib stdenv python3 fetchFromGitHub git;
   };
 
-  autotune-tmc = import ./autotune-tmc.nix {
+  tmc_autotune = import ./tmc_autotune.nix {
     inherit lib stdenv python3 fetchFromGitHub git;
   };
 
-  led-effect = import ./led-effect.nix {
+  led_effect = import ./led_effect.nix {
     inherit lib stdenv python3 fetchFromGitHub git;
   };
 

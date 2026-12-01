@@ -9,7 +9,7 @@ let
   inherit (import ./builders.nix { inherit lib stdenv python3 git; }) mkPlugin;
 in
 mkPlugin {
-  pname = "kalico-plugin-autotune-tmc";
+  pname = "kalico-plugin-tmc_autotune";
   version = "unstable-2026-11-26";
 
   src = fetchFromGitHub {

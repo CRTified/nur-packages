@@ -21,6 +21,9 @@ let
     maintainers ? [],
     propagatedBuildInputs ? [],
     installPath ? "klippy/extras",
+    # Additional data files (e.g. bundled config databases) installed next
+    # to the modules, where the plugin looks them up via __file__.
+    extraFiles ? [],
   }:
   stdenv.mkDerivation {
     inherit pname version src description maintainers;
@@ -42,7 +45,7 @@ let
       if [ -d "shake_n_tune" ]; then
         cp -r shake_n_tune "$target"/
       # Handle single Python file
-      elif compgen -G "*.py" >/dev/null; then
+      elif [ -n "$(find . -maxdepth 1 -name '*.py' -print -quit)" ]; then
         find . -maxdepth 1 -name '*.py' -exec install -Dm644 {} "$target"/{} \;
       # Generic plugin package: only copy real Python packages (directories
       # with an __init__.py), so incidental top-level dirs (ci/, docs/, ...)
@@ -52,6 +55,10 @@ let
           [ -f "$dir/__init__.py" ] && cp -r "$dir" "$target"/
         done
       fi
+
+      for file in ${lib.escapeShellArgs extraFiles}; do
+        install -Dm644 "$file" "$target/$(basename "$file")"
+      done
 
       runHook postInstall
     '';
@@ -181,6 +188,41 @@ in
         PROBE PROBE=cartographer
         BED_MESH_CALIBRATE PROBE=cartographer METHOD=scan
     '';
+  };
+
+  autotune-tmc = mkPlugin {
+    pname = "kalico-plugin-autotune-tmc";
+    version = "unstable-2026-11-26";
+
+    src = fetchFromGitHub {
+      owner = "andrewmcgr";
+      repo = "klipper_tmc_autotune";
+      rev = "72cb8e01393c571de828aa7124d9abb881a72b35";
+      hash = "sha256-iaqehwdRX/xnYY+kGxFlqgyOnKtdPEIzASz3ni142H4=";
+    };
+
+    # autotune_tmc.py loads this database relative to its own location.
+    extraFiles = [ "motor_database.cfg" ];
+
+    description = "Automatic TMC driver configuration and tuning for Klipper and Kalico";
+
+    longDescription = ''
+      Klipper TMC Autotune calculates good values for most registers of TMC
+      stepper motor drivers from the motor's datasheet information and a
+      selected tuning goal. It enables StealthChop by default on Z motors and
+      extruders, uses CoolStep where possible, and switches to full-step
+      operation at high speeds.
+
+      Configure one section per stepper, referencing a motor from the bundled
+      database:
+
+        [autotune_tmc stepper_x]
+        motor: ldo-42sth48-2004mah
+
+      Values can be adjusted at runtime with the AUTOTUNE_TMC G-code command.
+    '';
+
+    license = lib.licenses.gpl3Only;
   };
 
   # Future plugins can be added here:
